@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Genre Game</title>
+<meta name="description" content="Join your class's Genre Game with a code.">
+<link rel="icon" href="/icons/book.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..700&family=Lexend:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+main{max-width:560px;margin:0 auto;padding:18px 16px 40px;min-height:100%;display:flex;flex-direction:column;gap:16px}
+#code{font-family:'Fredoka',sans-serif;font-size:44px;letter-spacing:.3em;text-align:center;font-weight:700}
+#name{font-size:28px;text-align:center}
+.wait{text-align:center}
+.wait .big{font-family:'Fredoka',sans-serif;font-size:34px;font-weight:700;line-height:1.15}
+.meta{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--cream);font-family:'Fredoka',sans-serif;font-weight:600;font-size:20px}
+.qtext{font-size:22px;line-height:1.4;font-weight:600}
+.choices{display:grid;gap:12px}
+.result{text-align:center}
+.result .big{font-family:'Fredoka',sans-serif;font-size:46px;font-weight:700;line-height:1.05}
+.result.ok{background:#EAF6EE;border-color:var(--good)}
+.result.no{background:#FBECE9;border-color:var(--bad)}
+.why{font-size:20px;margin:10px 0 0}
+.score{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+.top{list-style:none;padding:0;margin:12px 0 0;text-align:left}
+.top li{display:flex;justify-content:space-between;border-bottom:2px dashed rgba(30,42,68,.25);padding:6px 4px;font-weight:600}
+.status{color:var(--cream);text-align:center;font-weight:600;min-height:1.4em}
+.tbtn{display:block;border:3px solid var(--ink);border-radius:16px;background:#fff;color:var(--ink);text-decoration:none;font-family:'Fredoka',sans-serif;font-weight:600;font-size:20px;padding:12px 14px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icons/book.png" alt=""><h1>Genre Game</h1></div>
+
+  <section id="join" class="card">
+    <h2 style="font-size:30px">Join the game</h2>
+    <label for="code">Game code</label>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="0000" pattern="[0-9]*">
+    <label for="name">Your first name</label>
+    <input id="name" autocomplete="off" maxlength="12" placeholder="First name" autocapitalize="words" spellcheck="false">
+    <p class="err" id="joinErr" role="alert"></p>
+    <button class="go" id="joinBtn" style="width:100%;margin-top:6px">Join</button>
+  </section>
+
+  <section id="play" class="hidden" style="display:flex;flex-direction:column;gap:16px"></section>
+  <p class="status" id="status" aria-live="polite"></p>
+  <section id="teacher" class="card" style="text-align:center;padding:16px">
+    <h2 style="font-size:24px">Teachers</h2>
+    <div style="display:grid;gap:10px;margin-top:10px">
+      <a href="/host" class="tbtn">Host a game: students join with a code</a>
+      <a href="/present" class="tbtn">Present on the board: no devices, teams take turns</a>
+    </div>
+  </section>
+</main>
+<script src="/common.js"></script>
+<script>
+const SAVE = "genregame-player";
+let me = null;          // {code, pid, key, name}
+let view = null;        // last state from the server
+let offset = 0;         // server clock minus this device's clock
+let picked = {};        // qi -> choice index
+let pollTimer = null, tickTimer = null, failures = 0;
+
+const params = new URLSearchParams(location.search);
+if (params.get("code")) $("code").value = params.get("code").replace(/\D/g, "").slice(0, 4);
+
+try {
+  const s = JSON.parse(localStorage.getItem(SAVE) || "null");
+  if (s && s.code && s.pid) {
+    if (!$("code").value) $("code").value = s.code;
+    $("name").value = s.name || "";
+    if (!params.get("code") || params.get("code") === s.code) rejoin(s);
+  }
+} catch {}
+
+$("code").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
+$("name").addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("name").focus(); });
+$("joinBtn").addEventListener("click", join);
+
+async function rejoin(s) {
+  try {
+    const r = await api("join", { code: s.code, name: s.name, pid: s.pid, key: s.key });
+    start({ code: s.code, ...r });
+  } catch (e) { localStorage.removeItem(SAVE); }
+}
+
+async function join() {
+  const code = $("code").value.trim(), name = $("name").value.trim();
+  $("joinErr").textContent = "";
+  if (code.length !== 4) { $("joinErr").textContent = "The game code has 4 numbers."; return; }
+  if (!name) { $("joinErr").textContent = "Type your first name."; return; }
+  $("joinBtn").disabled = true;
+  try {
+    const r = await api("join", { code, name });
+    start({ code, ...r });
+  } catch (e) {
+    $("joinErr").textContent = e.message;
+  } finally { $("joinBtn").disabled = false; }
+}
+
+function start(m) {
+  me = { code: m.code, pid: m.pid, key: m.key, name: m.name };
+  localStorage.setItem(SAVE, JSON.stringify(me));
+  $("join").classList.add("hidden");
+  $("teacher").classList.add("hidden");
+  $("play").classList.remove("hidden");
+  renderWait("You're in, " + me.name + "!", "Look at the board. The game starts soon.");
+  poll();
+  clearInterval(tickTimer);
+  tickTimer = setInterval(tick, 250);
+}
+
+function leave(msg) {
+  clearTimeout(pollTimer); clearInterval(tickTimer);
+  localStorage.removeItem(SAVE);
+  me = null; view = null; picked = {};
+  $("play").classList.add("hidden");
+  $("join").classList.remove("hidden");
+  $("teacher").classList.remove("hidden");
+  $("joinErr").textContent = msg || "";
+  $("status").textContent = "";
+}
+
+async function poll() {
+  if (!me) return;
+  try {
+    const v = await api(`state?code=${encodeURIComponent(me.code)}&pid=${encodeURIComponent(me.pid)}`);
+    failures = 0; $("status").textContent = "";
+    offset = v.now - Date.now();
+    if (v.kicked) return leave("Your teacher took you out of this game. Ask your teacher before you join again.");
+    const key = [v.phase, v.qi, v.known, v.me && v.me.score, v.players].join("|");
+    const old = view && [view.phase, view.qi, view.known, view.me && view.me.score, view.players].join("|");
+    if (v.phase === "lobby") picked = {};
+    view = v;
+    if (key !== old) render();
+  } catch (e) {
+    if (e.status === 404) return leave("That game has ended. Ask your teacher for the new code.");
+    failures++;
+    if (failures > 2) $("status").textContent = "Reconnecting…";
+  }
+  pollTimer = setTimeout(poll, 1500);
+}
+
+function renderWait(big, small) {
+  $("play").innerHTML = `<div class="card wait"><p class="big">${esc(big)}</p><p>${esc(small)}</p></div>`;
+}
+
+function meta(v) {
+  return `<div class="meta"><span>${esc(v.me ? v.me.name : me.name)}</span><span class="pill" style="color:var(--ink)">${v.qi + 1} of ${v.total}</span><span>${v.me ? v.me.score : 0} pts</span></div>`;
+}
+
+function render() {
+  const v = view;
+  if (!v.known && v.phase !== "end") return renderWait("You're in, " + me.name + "!", "Look at the board. Your name will pop up there.");
+  if (v.phase === "lobby") return renderWait("You're in, " + v.me.name + "!", "Look at the board. The game starts soon.");
+
+  if (v.phase === "question") {
+    const mine = picked[v.qi];
+    const roundName = v.round === 1 ? "Round 1: Fiction or Nonfiction?" : "Round 2: Which genre?";
+    $("play").innerHTML = `${meta(v)}
+      <div class="card">
+        <p class="pill" style="margin:0 0 10px">${roundName}</p>
+        <p class="qtext" style="margin:0">${esc(v.text)}</p>
+        <button class="speak" id="readBtn" style="margin-top:12px">${SPEAKER} Read to me</button>
+        ${v.timer ? '<div class="timer" style="margin-top:14px"><i id="bar"></i></div>' : ""}
+      </div>
+      ${mine === undefined
+        ? `<div class="choices">${v.choices.map((c, i) => choiceHTML(c, i)).join("")}</div>`
+        : `<div class="card wait"><p class="big">Answer locked in!</p><p>You picked <b>${esc(v.choices[mine])}</b>. Wait for everyone.</p></div>`}`;
+    $("readBtn").onclick = () => say(v.text + ". " + v.choices.join(", or "));
+    document.querySelectorAll(".choices .choice").forEach((b) => (b.onclick = () => answer(Number(b.dataset.i))));
+    tick();
+    return;
+  }
+
+  if (v.phase === "reveal") {
+    const last = v.me && v.me.last;
+    const right = v.choices[v.answer];
+    let head, cls;
+    if (!last || last.choice === null) { head = "Time's up!"; cls = "no"; }
+    else if (last.correct) { head = "Correct!"; cls = "ok"; }
+    else { head = "Not this time"; cls = "no"; }
+    $("play").innerHTML = `${meta(v)}
+      <div class="card result ${cls}">
+        <p class="big">${head}</p>
+        ${last && last.correct ? `<p class="f" style="font-size:28px;margin:6px 0 0">+${last.pts} points${v.me.streak > 1 ? ` · ${v.me.streak} in a row!` : ""}</p>` : ""}
+        <p style="margin:12px 0 6px">The answer is</p>
+        <div style="max-width:380px;margin:0 auto">${choiceHTML(right, v.answer, "right")}</div>
+        <p class="why">${esc(v.why)}</p>
+        <div class="score"><span class="pill">Score: ${v.me ? v.me.score : 0}</span>${v.rank ? `<span class="pill">Place: ${v.rank} of ${v.players}</span>` : ""}</div>
+      </div>`;
+    document.querySelectorAll("#play .choice").forEach((b) => (b.disabled = true));
+    return;
+  }
+
+  if (v.phase === "end") {
+    $("play").innerHTML = `<div class="card result ok">
+        <p class="big">Great game${v.me ? ", " + esc(v.me.name) : ""}!</p>
+        ${v.me ? `<div class="score"><span class="pill">Final score: ${v.me.score}</span>${v.rank ? `<span class="pill">Place: ${v.rank} of ${v.players}</span>` : ""}</div>` : ""}
+        <h3 style="margin-top:16px;font-size:24px">Top players</h3>
+        <ol class="top">${(v.top || []).map((p, i) => `<li><span>${i + 1}. ${esc(p.name)}</span><span>${p.score}</span></li>`).join("")}</ol>
+      </div>
+      <p class="status">Your teacher may start a new game. Keep this page open.</p>`;
+  }
+}
+
+async function answer(i) {
+  if (!view || view.phase !== "question" || picked[view.qi] !== undefined) return;
+  const qi = view.qi;
+  picked[qi] = i;
+  render();
+  try {
+    await api("answer", { code: me.code, pid: me.pid, key: me.key, qi, choice: i });
+  } catch (e) {
+    if (e.status === 409) $("status").textContent = "Too late for that one.";
+    else { delete picked[qi]; render(); $("status").textContent = "That didn't send. Tap your answer again."; }
+  }
+}
+
+function tick() {
+  const bar = $("bar");
+  if (!bar || !view || view.phase !== "question" || !view.timer) return;
+  const left = Math.max(0, view.timer * 1000 - (Date.now() + offset - view.qStart));
+  bar.style.width = (100 * left) / (view.timer * 1000) + "%";
+}
+</script>
+</body>
+</html>

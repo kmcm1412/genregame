@@ -1,0 +1,20 @@
+[build]
+  command = "node build.mjs"
+  publish = "public"
+  functions = "netlify/functions"
+
+[[redirects]]
+  from = "/host"
+  to = "/host.html"
+  status = 200
+
+[[redirects]]
+  from = "/present"
+  to = "/present.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"

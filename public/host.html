@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genre Game · Host</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icons/book.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..700&family=Lexend:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+main{max-width:1400px;margin:0 auto;padding:14px 24px 24px;min-height:100%;display:flex;flex-direction:column;gap:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.joinline{color:var(--cream);font-family:'Fredoka',sans-serif;font-size:24px;font-weight:600}
+.joinline b{background:var(--sun);color:var(--ink);border:3px solid var(--ink);border-radius:12px;padding:0 10px;margin-left:4px}
+.setup{max-width:720px;margin:0 auto;width:100%}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media (max-width:700px){.opts{grid-template-columns:1fr}}
+.lobby{display:grid;grid-template-columns:1.4fr 1fr;gap:22px;align-items:stretch}
+@media (max-width:900px){.lobby{grid-template-columns:1fr}}
+.howjoin p{margin:0}
+.url{font-family:'Fredoka',sans-serif;font-weight:700;font-size:clamp(34px,4.6vw,66px);line-height:1.05;overflow-wrap:anywhere}
+.bigcode{font-family:'Fredoka',sans-serif;font-weight:700;font-size:clamp(70px,9vw,140px);line-height:1;letter-spacing:.12em;color:var(--purple)}
+.step{font-family:'Fredoka',sans-serif;font-size:24px;font-weight:600;margin:8px 0 2px!important}
+.qr{display:grid;place-items:center;text-align:center}
+.qr svg{width:min(100%,300px);height:auto;background:#fff;border-radius:12px}
+.players{display:flex;flex-wrap:wrap;gap:10px;min-height:56px}
+.chip{background:#fff;border:3px solid var(--ink);border-radius:999px;padding:4px 16px;font-family:'Fredoka',sans-serif;font-weight:600;font-size:22px;min-height:44px}
+.chip.sure{background:var(--bad);color:#fff}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.qcard .qtext{font-size:clamp(28px,3vw,46px);line-height:1.3;font-weight:600;margin:10px 0 0}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media (max-width:760px){.tiles{grid-template-columns:1fr}}
+.tiles .choice{min-height:110px;cursor:default}
+.tiles .choice .lbl{font-size:clamp(26px,2.4vw,38px)}
+.tiles .choice .ic{width:76px;height:76px}.tiles .choice .ic img{width:64px;height:64px}
+.tiles .choice .shape{width:38px;height:38px}
+.count{flex:0 0 auto;background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:12px;padding:0 12px;font-size:30px;text-shadow:none}
+.secs{font-family:'Fredoka',sans-serif;font-size:46px;font-weight:700;min-width:2.2em;text-align:center;background:#fff;border:3px solid var(--ink);border-radius:16px;padding:0 12px}
+.why{font-size:clamp(22px,2vw,30px);border:3px solid var(--good);border-radius:18px;padding:14px 18px;background:#EAF6EE;margin:0}
+.reveal{display:grid;grid-template-columns:1.6fr 1fr;gap:20px}
+@media (max-width:1000px){.reveal{grid-template-columns:1fr}}
+.board{list-style:none;margin:8px 0 0;padding:0}
+.board li{display:flex;justify-content:space-between;gap:10px;font-family:'Fredoka',sans-serif;font-weight:600;font-size:26px;padding:8px 6px;border-bottom:2px dashed rgba(30,42,68,.25)}
+.board li .bonus{min-height:36px;padding:0 10px;font-size:16px;border-radius:10px;margin-left:8px}
+.podium{display:flex;justify-content:center;align-items:flex-end;gap:18px;margin-top:8px}
+.podium > div{background:#fff;border:3px solid var(--ink);border-radius:18px 18px 0 0;width:min(28%,240px);text-align:center;padding:12px 8px;font-family:'Fredoka',sans-serif;font-weight:700}
+.podium .n{font-size:clamp(22px,2.4vw,36px);overflow-wrap:anywhere}.podium .s{font-size:22px}
+.podium .p1{height:240px;background:var(--sun)}.podium .p2{height:190px}.podium .p3{height:150px}
+.ghost{background:transparent;color:var(--cream);border-color:var(--cream);min-height:44px;font-size:16px}
+.check{display:flex;align-items:center;gap:10px;font-size:17px;color:var(--cream)}
+.check input{width:24px;height:24px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:14px;padding:12px 18px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="/qrcode.js"></script>
+<script src="/common.js"></script>
+<script>
+const SAVE = "genregame-host";
+const SITE = location.host;
+let H = null;          // {code, hostToken}
+let S = null;          // last host view
+let offset = 0;
+let busy = Promise.resolve();
+let pollTimer = null, tickTimer = null;
+let autoReveal = localStorage.getItem("genregame-auto") !== "0";
+let revealing = false;
+let sureKick = null;
+let failures = 0;
+
+function send(op, extra = {}) {
+  const run = async () => {
+    const v = await api("host", { code: H.code, hostToken: H.hostToken, op, ...extra });
+    offset = v.now - Date.now();
+    failures = 0;
+    const changed = !S || S.phase !== v.phase || S.qi !== v.qi || JSON.stringify(S.board) !== JSON.stringify(v.board) || S.answered !== v.answered || JSON.stringify(S.settings) !== JSON.stringify(v.settings);
+    S = v;
+    if (changed || op !== "poll") render();
+    return v;
+  };
+  const p = busy.then(run, run);
+  busy = p.catch(() => {});
+  if (op !== "poll") p.catch((e) => toast(e.message));
+  return p;
+}
+
+function toast(msg) {
+  let t = $("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "alert"); document.body.appendChild(t); }
+  t.textContent = msg; t.className = "show";
+  clearTimeout(t._h); t._h = setTimeout(() => (t.className = ""), 4000);
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  try { await send("poll"); }
+  catch (e) {
+    if (e.status === 403 || e.status === 404) { localStorage.removeItem(SAVE); H = null; S = null; return renderSetup("That game is gone. Make a new one."); }
+    failures++;
+  }
+  pollTimer = setTimeout(poll, 1500);
+}
+
+function renderSetup(msg = "") {
+  clearTimeout(pollTimer); clearInterval(tickTimer);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SAVE) || "null"); } catch {}
+  $("app").innerHTML = `
+  <header><div class="brand"><img src="/icons/book.png" alt=""><h1>Genre Game · Host</h1></div></header>
+  <section class="card setup">
+    <h2 style="font-size:34px">Make a game</h2>
+    <p style="margin:6px 0 0">Students join on their own device at <b>${esc(SITE)}</b> with the code you get next.</p>
+    <div class="opts">
+      <div><label for="mode">Rounds</label><select id="mode">
+        <option value="both">Both rounds</option><option value="r1">Round 1: Fiction or Nonfiction</option><option value="r2">Round 2: Which genre?</option></select></div>
+      <div><label for="per">Questions per round</label><select id="per">
+        <option>5</option><option selected>8</option><option>12</option></select></div>
+      <div><label for="timer">Time per question</label><select id="timer">
+        <option value="20">20 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option><option value="0">No timer</option></select></div>
+    </div>
+    <p class="err">${esc(msg)}</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">
+      <button class="go" id="make">Make game</button>
+      ${saved ? `<button id="resume">Go back to game ${esc(saved.code)}</button>` : ""}
+    </div>
+    <p class="small" style="margin-top:14px">Round 2 has 14 questions, so it stops at 14 if you pick 16 or more.</p>
+  </section>`;
+  $("make").onclick = async () => {
+    $("make").disabled = true;
+    try {
+      const r = await api("create", { mode: $("mode").value, per: Number($("per").value), timer: Number($("timer").value) });
+      H = r; localStorage.setItem(SAVE, JSON.stringify(H));
+      S = null; poll(); startTick();
+    } catch (e) { $("make").disabled = false; document.querySelector(".err").textContent = e.message; }
+  };
+  if (saved) $("resume").onclick = () => { H = saved; S = null; poll(); startTick(); };
+}
+
+function startTick() { clearInterval(tickTimer); tickTimer = setInterval(tick, 250); }
+
+function secsLeft() {
+  if (!S || S.phase !== "question" || !S.settings.timer) return null;
+  return Math.max(0, Math.ceil((S.settings.timer * 1000 - (Date.now() + offset - S.qStart)) / 1000));
+}
+
+function tick() {
+  const el = $("secs");
+  const left = secsLeft();
+  if (el && left !== null) el.textContent = left;
+  if (!S || S.phase !== "question" || revealing) return;
+  const everyone = S.board.length > 0 && S.answered >= S.board.length;
+  if ((left === 0) || (autoReveal && everyone)) doReveal();
+}
+
+async function doReveal() {
+  if (revealing) return;
+  revealing = true;
+  try { await send("reveal"); } catch {} finally { revealing = false; }
+}
+
+function joinLine() {
+  return `<span class="joinline">Join at ${esc(SITE)} · Code <b>${esc(S.code)}</b></span>`;
+}
+
+function render() {
+  if (!S) return;
+  if (S.phase === "lobby") return renderLobby();
+  if (S.phase === "question") return renderQuestion();
+  if (S.phase === "reveal") return renderReveal();
+  if (S.phase === "end") return renderEnd();
+}
+
+function qrSVG() {
+  try {
+    const qr = qrcode(0, "M");
+    qr.addData(`https://${SITE}/?code=${S.code}`);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  } catch { return ""; }
+}
+
+function renderLobby() {
+  const st = S.settings;
+  const modeName = { both: "Both rounds", r1: "Round 1 only", r2: "Round 2 only" }[st.mode];
+  $("app").innerHTML = `
+  <header><div class="brand"><img src="/icons/book.png" alt=""><h1>Genre Game</h1></div>
+    <span class="joinline">${S.board.length} ${S.board.length === 1 ? "player" : "players"} joined</span></header>
+  <section class="lobby">
+    <div class="card howjoin">
+      <p class="step">1. On your device, go to</p>
+      <p class="url">${esc(SITE)}</p>
+      <p class="step">2. Type this game code</p>
+      <p class="bigcode">${esc(S.code)}</p>
+      <p class="step">3. Type your first name and tap Join</p>
+    </div>
+    <div class="card qr">${qrSVG()}<p class="small" style="margin:8px 0 0">iPad? Scan with the camera to skip typing.</p></div>
+  </section>
+  <section class="card">
+    <div class="bar"><h2 style="font-size:28px">Players</h2><span class="small">Tap a name twice to take that player out.</span></div>
+    <div class="players" id="players" style="margin-top:10px">${S.board.length ? S.board.map((p) => `<button class="chip ${sureKick === p.id ? "sure" : ""}" data-id="${p.id}">${sureKick === p.id ? "Remove " : ""}${esc(p.name)}</button>`).join("") : '<p style="margin:0">Waiting for players…</p>'}</div>
+  </section>
+  <div class="bar">
+    <span class="joinline" style="font-size:18px">${modeName} · ${st.per} per round · ${st.timer ? st.timer + " seconds" : "no timer"} · ${S.total} questions</span>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <button class="ghost" id="newGame">New code</button>
+      <button class="go" id="startBtn" ${S.board.length ? "" : "disabled"}>Start game</button>
+    </div>
+  </div>`;
+  document.querySelectorAll(".chip").forEach((b) => b.onclick = () => {
+    const id = b.dataset.id;
+    if (sureKick === id) { sureKick = null; send("kick", { pid: id }); }
+    else { sureKick = id; render(); setTimeout(() => { if (sureKick === id) { sureKick = null; render(); } }, 4000); }
+  });
+  $("startBtn").onclick = () => send("start");
+  $("newGame").onclick = () => { localStorage.removeItem(SAVE); H = null; S = null; renderSetup(); };
+}
+
+function header() {
+  const q = S.q;
+  return `<header>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <span class="pill" style="font-size:22px">Question ${S.qi + 1} of ${S.total}</span>
+      <span class="pill" style="font-size:22px;background:#fff">${q.r === 1 ? "Round 1: Fiction or Nonfiction?" : "Round 2: Which genre?"}</span>
+    </div>${joinLine()}</header>`;
+}
+
+function renderQuestion() {
+  const q = S.q;
+  $("app").innerHTML = `${header()}
+  <section class="card qcard">
+    <div class="bar">
+      <button class="speak" id="readBtn">${SPEAKER} Read aloud</button>
+      <div style="display:flex;gap:12px;align-items:center">
+        <span class="pill" style="font-size:22px;background:#fff">${S.answered ?? 0} of ${S.board.length} answered</span>
+        ${S.settings.timer ? `<span class="secs" id="secs">${secsLeft() ?? ""}</span>` : ""}
+      </div>
+    </div>
+    <p class="qtext">${esc(q.t)}</p>
+  </section>
+  <section class="tiles">${q.ch.map((c, i) => choiceHTML(c, i)).join("")}</section>
+  <div class="bar">
+    <label class="check" style="margin:0"><input type="checkbox" id="auto" ${autoReveal ? "checked" : ""}> Show the answer when everyone has answered</label>
+    <div style="display:flex;gap:12px"><button class="ghost" id="endBtn">End game</button><button class="go" id="revealBtn">Show answer</button></div>
+  </div>`;
+  document.querySelectorAll(".tiles .choice").forEach((b) => (b.tabIndex = -1));
+  $("readBtn").onclick = () => say(q.t + ". " + q.ch.join(", or "));
+  $("auto").onchange = (e) => { autoReveal = e.target.checked; localStorage.setItem("genregame-auto", autoReveal ? "1" : "0"); };
+  $("revealBtn").onclick = doReveal;
+  $("endBtn").onclick = endGame;
+}
+
+function endGame() {
+  const b = $("endBtn");
+  if (b.dataset.sure) return send("end");
+  b.dataset.sure = "1"; b.textContent = "Tap again to end";
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "End game"; } }, 4000);
+}
+
+function renderReveal() {
+  const q = S.q;
+  const counts = S.counts || q.ch.map(() => 0);
+  const last = S.qi + 1 >= S.total;
+  $("app").innerHTML = `${header()}
+  <section class="reveal">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card qcard"><p class="qtext" style="margin:0;font-size:clamp(24px,2.4vw,36px)">${esc(q.t)}</p></div>
+      <div class="tiles">${q.ch.map((c, i) => choiceHTML(c, i, i === q.a ? "right" : "dim")).join("")}</div>
+      <p class="why">${esc(q.why)}</p>
+    </div>
+    <div class="card">
+      <h2 style="font-size:30px">Leaders</h2>
+      <ol class="board">${S.board.slice(0, 6).map((p, i) => `<li><span>${i + 1}. ${esc(p.name)}</span><span>${p.score}<button class="bonus" data-id="${p.id}" title="Give 50 bonus points">+50</button></span></li>`).join("")}</ol>
+      <p class="small" style="margin-top:8px">Use +50 for a great "how do you know?" answer.</p>
+    </div>
+  </section>
+  <div class="bar"><span></span><div style="display:flex;gap:12px"><button class="ghost" id="endBtn">End game</button><button class="go" id="nextBtn">${last ? "See winners" : "Next question"}</button></div></div>`;
+  document.querySelectorAll(".tiles .choice").forEach((b, i) => {
+    b.tabIndex = -1;
+    const n = document.createElement("span"); n.className = "count"; n.textContent = counts[i] || 0; b.appendChild(n);
+  });
+  document.querySelectorAll(".bonus").forEach((b) => b.onclick = () => { b.disabled = true; send("bonus", { pid: b.dataset.id }); });
+  $("nextBtn").onclick = () => send("next");
+  $("endBtn").onclick = endGame;
+}
+
+function renderEnd() {
+  const b = S.board;
+  const pod = (p, cls) => p ? `<div class="${cls}"><span class="n" style="display:block">${esc(p.name)}</span><span class="s" style="display:block">${p.score}</span></div>` : "";
+  $("app").innerHTML = `
+  <header><div class="brand"><img src="/icons/book.png" alt=""><h1>Genre Game</h1></div></header>
+  <section class="card" style="text-align:center">
+    <h2 style="font-size:46px">Genre champions!</h2>
+    <div class="podium">${pod(b[1], "p2")}${pod(b[0], "p1")}${pod(b[2], "p3")}</div>
+  </section>
+  <section class="card"><h2 style="font-size:28px">Everyone</h2>
+    <ol class="board" style="columns:2;column-gap:40px">${b.map((p, i) => `<li><span>${i + 1}. ${esc(p.name)}</span><span>${p.score}</span></li>`).join("")}</ol></section>
+  <div class="bar"><span></span><div style="display:flex;gap:12px">
+    <button class="ghost" id="newGame">New game</button><button class="go" id="again">Play again with same players</button></div></div>`;
+  $("again").onclick = () => send("again");
+  $("newGame").onclick = () => { localStorage.removeItem(SAVE); H = null; S = null; renderSetup(); };
+}
+
+renderSetup();
+try { const saved = JSON.parse(localStorage.getItem(SAVE) || "null"); if (saved && saved.code) { H = saved; poll(); startTick(); } } catch {}
+</script>
+</body>
+</html>

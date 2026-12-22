@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genre Game · Present</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icons/book.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..700&family=Lexend:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+main{max-width:1400px;margin:0 auto;padding:14px 24px 24px;min-height:100%;display:flex;flex-direction:column;gap:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.setup{max-width:760px;margin:0 auto;width:100%}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media (max-width:700px){.opts{grid-template-columns:1fr}}
+.names{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.teams{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.team{background:var(--cream);border:3px solid var(--ink);border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:8px}
+.team.turn{background:var(--sun);box-shadow:0 0 0 4px var(--pink)}
+.team .nm{flex:1;font-family:'Fredoka',sans-serif;font-weight:600;font-size:22px;overflow-wrap:anywhere}
+.team .pt{font-family:'Fredoka',sans-serif;font-weight:700;font-size:36px;min-width:1.3em;text-align:center}
+.team button{min-height:44px;min-width:44px;padding:0;border-radius:12px;font-size:22px}
+.turnline{color:var(--cream);font-family:'Fredoka',sans-serif;font-size:26px;font-weight:600}
+.qcard .qtext{font-size:clamp(28px,3vw,46px);line-height:1.3;font-weight:600;margin:10px 0 0}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media (max-width:760px){.tiles{grid-template-columns:1fr}}
+.tiles .choice{min-height:120px}
+.tiles .choice .lbl{font-size:clamp(26px,2.4vw,40px)}
+.tiles .choice .ic{width:76px;height:76px}.tiles .choice .ic img{width:64px;height:64px}
+.tiles .choice .shape{width:38px;height:38px}
+.tiles .choice.wrong{opacity:1;outline:6px solid var(--ink);outline-offset:3px;filter:grayscale(.5)}
+.why{font-size:clamp(22px,2vw,30px);border:3px solid var(--good);border-radius:18px;padding:14px 18px;background:#EAF6EE;margin:0}
+.why.no{border-color:var(--bad);background:#FBECE9}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.ghost{background:transparent;color:var(--cream);border-color:var(--cream);min-height:44px;font-size:16px}
+.big{font-family:'Fredoka',sans-serif;font-size:clamp(40px,6vw,80px);font-weight:700;line-height:1.05;margin:0}
+.rank{list-style:none;padding:0;margin:12px 0 0}
+.rank li{display:flex;justify-content:space-between;font-family:'Fredoka',sans-serif;font-weight:600;font-size:30px;padding:8px 6px;border-bottom:2px dashed rgba(30,42,68,.25)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="/common.js"></script>
+<script type="module">
+import { R1, R2 } from "/questions.mjs";
+const SAVE = "genregame-present";
+const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+let S = null;
+try { S = JSON.parse(localStorage.getItem(SAVE) || "null"); } catch {}
+const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch {} };
+
+function buildDeck(mode, per) {
+  const r1 = shuffle(R1).slice(0, per).map((q) => ({ r: 1, t: q[0], ch: ["Fiction", "Nonfiction"], a: q[1] === "F" ? 0 : 1, why: q[2] }));
+  const r2 = shuffle(R2).slice(0, Math.min(per, R2.length)).map((q) => { const ch = shuffle([q[1], ...q[2]]); return { r: 2, t: q[0], ch, a: ch.indexOf(q[1]), why: q[3] }; });
+  return mode === "r1" ? r1 : mode === "r2" ? r2 : r1.concat(r2);
+}
+
+function render() {
+  if (!S || S.screen === "setup") return renderSetup();
+  if (S.screen === "end") return renderEnd();
+  return renderPlay();
+}
+
+function renderSetup() {
+  const n = S && S.n !== undefined ? S.n : 2;
+  const names = (S && S.names) || ["Team 1", "Team 2", "Team 3", "Team 4"];
+  $("app").innerHTML = `
+  <header><div class="brand"><img src="/icons/book.png" alt=""><h1>Genre Game · Present</h1></div>
+    <a href="/host" class="joinline" style="color:var(--cream);font-family:'Fredoka',sans-serif;font-weight:600">Want students on devices? Host a join game</a></header>
+  <section class="card setup">
+    <h2 style="font-size:34px">Play on the board</h2>
+    <p style="margin:6px 0 0">No devices needed. Show this on the board. Students raise a hand or come up and tap the answer.</p>
+    <div class="opts">
+      <div><label for="n">Teams</label><select id="n">
+        <option value="0">No scores</option><option value="2">2 teams</option><option value="3">3 teams</option><option value="4">4 teams</option></select></div>
+      <div><label for="mode">Rounds</label><select id="mode">
+        <option value="both">Both rounds</option><option value="r1">Round 1: Fiction or Nonfiction</option><option value="r2">Round 2: Which genre?</option></select></div>
+      <div><label for="per">Questions per round</label><select id="per">
+        <option>5</option><option selected>8</option><option>12</option></select></div>
+    </div>
+    <div id="nameBox"><label>Team names</label><div class="names">${[0, 1, 2, 3].map((i) => `<input id="tn${i}" maxlength="16" value="${esc(names[i])}" aria-label="Team ${i + 1} name">`).join("")}</div></div>
+    <button class="go" id="startBtn" style="margin-top:18px">Start</button>
+  </section>`;
+  $("n").value = String(n);
+  const showNames = () => { const k = Number($("n").value); $("nameBox").classList.toggle("hidden", k === 0); for (let i = 0; i < 4; i++) $("tn" + i).classList.toggle("hidden", i >= k); };
+  $("n").onchange = showNames; showNames();
+  $("startBtn").onclick = () => {
+    const k = Number($("n").value);
+    const nm = [0, 1, 2, 3].map((i) => $("tn" + i).value.trim() || `Team ${i + 1}`);
+    S = { screen: "play", n: k, names: nm, scores: [0, 0, 0, 0], turn: 0, mode: $("mode").value, per: Number($("per").value), deck: [], i: 0, picked: null };
+    S.deck = buildDeck(S.mode, S.per);
+    save(); render();
+  };
+}
+
+function teamsHTML() {
+  if (!S.n) return "";
+  return `<section class="teams">${S.names.slice(0, S.n).map((nm, i) => `
+    <div class="team ${i === S.turn ? "turn" : ""}"><span class="nm">${esc(nm)}</span>
+      <button data-t="${i}" data-d="-1" aria-label="Take a point from ${esc(nm)}">−</button>
+      <span class="pt">${S.scores[i]}</span>
+      <button data-t="${i}" data-d="1" aria-label="Give a point to ${esc(nm)}">+</button></div>`).join("")}</section>`;
+}
+
+function renderPlay() {
+  const q = S.deck[S.i];
+  const shown = S.picked !== null;
+  const right = shown && S.picked === q.a;
+  $("app").innerHTML = `
+  <header>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <span class="pill" style="font-size:22px">Question ${S.i + 1} of ${S.deck.length}</span>
+      <span class="pill" style="font-size:22px;background:#fff">${q.r === 1 ? "Round 1: Fiction or Nonfiction?" : "Round 2: Which genre?"}</span>
+    </div>
+    ${S.n ? `<span class="turnline">${esc(S.names[S.turn])}'s turn</span>` : `<span class="turnline">Raise your hand to answer!</span>`}
+  </header>
+  ${teamsHTML()}
+  <section class="card qcard">
+    <button class="speak" id="readBtn">${SPEAKER} Read aloud</button>
+    <p class="qtext">${esc(q.t)}</p>
+  </section>
+  <section class="tiles">${q.ch.map((c, i) => choiceHTML(c, i, shown ? (i === q.a ? "right" : i === S.picked ? "wrong" : "dim") : "")).join("")}</section>
+  ${shown ? `<p class="why ${right || S.picked === -1 ? "" : "no"}"><b>${right ? "Correct!" : S.picked === -1 ? "The answer is " + esc(q.ch[q.a]) + "." : "Not this time."}</b> ${esc(q.why)}</p>` : ""}
+  <div class="bar">
+    <div style="display:flex;gap:12px">
+      <button class="ghost" id="endBtn">End game</button>
+      ${shown ? "" : '<button class="ghost" id="skipBtn">Show answer</button>'}
+    </div>
+    ${shown ? `<div style="display:flex;gap:12px">${S.n ? `<button id="bonusBtn">+1 bonus: "It is ___ because ___"</button>` : ""}<button class="go" id="nextBtn">${S.i + 1 >= S.deck.length ? "See winners" : "Next question"}</button></div>` : "<span></span>"}
+  </div>`;
+  $("readBtn").onclick = () => say(q.t + ". " + q.ch.join(", or "));
+  document.querySelectorAll(".tiles .choice").forEach((b) => {
+    if (shown) { b.disabled = true; return; }
+    b.onclick = () => pick(Number(b.dataset.i));
+  });
+  document.querySelectorAll(".team button").forEach((b) => b.onclick = () => {
+    const t = Number(b.dataset.t); S.scores[t] = Math.max(0, S.scores[t] + Number(b.dataset.d)); save(); render();
+  });
+  $("endBtn").onclick = endGame;
+  if ($("skipBtn")) $("skipBtn").onclick = () => { S.picked = -1; save(); render(); };
+  if ($("bonusBtn")) $("bonusBtn").onclick = () => { S.scores[S.turn] += 1; save(); $("bonusBtn").disabled = true; document.querySelectorAll(".team .pt")[S.turn].textContent = S.scores[S.turn]; };
+  if ($("nextBtn")) $("nextBtn").onclick = next;
+}
+
+function pick(i) {
+  if (S.picked !== null) return;
+  S.picked = i;
+  if (S.n && i === S.deck[S.i].a) S.scores[S.turn] += 1;
+  save(); render();
+}
+
+function next() {
+  if (S.i + 1 >= S.deck.length) { S.screen = "end"; save(); return render(); }
+  S.i += 1; S.picked = null;
+  if (S.n) S.turn = (S.turn + 1) % S.n;
+  save(); render();
+}
+
+function endGame() {
+  const b = $("endBtn");
+  if (b.dataset.sure) { S.screen = "end"; save(); return render(); }
+  b.dataset.sure = "1"; b.textContent = "Tap again to end";
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "End game"; } }, 4000);
+}
+
+function renderEnd() {
+  const ranked = S.names.slice(0, S.n).map((nm, i) => ({ nm, s: S.scores[i] })).sort((a, b) => b.s - a.s);
+  const tie = ranked.length > 1 && ranked[0].s === ranked[1].s;
+  $("app").innerHTML = `
+  <header><div class="brand"><img src="/icons/book.png" alt=""><h1>Genre Game</h1></div></header>
+  <section class="card" style="text-align:center">
+    <p class="big">${S.n ? (tie ? "It's a tie!" : esc(ranked[0].nm) + " wins!") : "Great reading, everyone!"}</p>
+    ${S.n ? `<ol class="rank" style="max-width:600px;margin:16px auto 0;text-align:left">${ranked.map((r, i) => `<li><span>${i + 1}. ${esc(r.nm)}</span><span>${r.s}</span></li>`).join("")}</ol>` : ""}
+  </section>
+  <div class="bar"><span></span><div style="display:flex;gap:12px">
+    <button class="ghost" id="setupBtn">Change settings</button><button class="go" id="againBtn">Play again</button></div></div>`;
+  $("againBtn").onclick = () => { S = { ...S, screen: "play", scores: [0, 0, 0, 0], turn: 0, i: 0, picked: null, deck: buildDeck(S.mode, S.per) }; save(); render(); };
+  $("setupBtn").onclick = () => { S.screen = "setup"; save(); render(); };
+}
+
+render();
+</script>
+</body>
+</html>
