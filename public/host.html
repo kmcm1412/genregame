@@ -118,7 +118,7 @@ function renderSetup(msg = "") {
       <div><label for="mode">Rounds</label><select id="mode">
         <option value="both">Both rounds</option><option value="r1">Round 1: Fiction or Nonfiction</option><option value="r2">Round 2: Which genre?</option></select></div>
       <div><label for="per">Questions per round</label><select id="per">
-        <option>5</option><option selected>8</option><option>12</option></select></div>
+        <option>5</option><option selected>8</option><option>12</option><option>16</option></select></div>
       <div><label for="timer">Time per question</label><select id="timer">
         <option value="20">20 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option><option value="0">No timer</option></select></div>
     </div>
@@ -127,7 +127,7 @@ function renderSetup(msg = "") {
       <button class="go" id="make">Make game</button>
       ${saved ? `<button id="resume">Go back to game ${esc(saved.code)}</button>` : ""}
     </div>
-    <p class="small" style="margin-top:14px">Round 2 has 14 questions, so it stops at 14 if you pick 16 or more.</p>
+    <p class="small" style="margin-top:14px">Each game picks questions your class hasn't seen lately, so they rarely repeat.</p>
   </section>`;
   $("make").onclick = async () => {
     $("make").disabled = true;

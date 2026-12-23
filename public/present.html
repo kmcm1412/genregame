@@ -44,17 +44,26 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;fl
 <main id="app"></main>
 <script src="/common.js"></script>
 <script type="module">
-import { R1, R2 } from "/questions.mjs";
+import { buildDeck as makeDeck, remember } from "/deck.mjs";
 const SAVE = "genregame-present";
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 let S = null;
 try { S = JSON.parse(localStorage.getItem(SAVE) || "null"); } catch {}
 const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch {} };
 
+// Questions used lately. The site keeps one list for join-code games and
+// board games; this computer keeps a copy in case the site can't be reached.
+const RECENT = "genregame-recent";
+let recent = [];
+try { recent = JSON.parse(localStorage.getItem(RECENT) || "[]"); } catch {}
+fetch("/api/recent").then((r) => r.ok ? r.json() : null).then((d) => { if (d && Array.isArray(d.ids)) recent = remember(recent, d.ids); }).catch(() => {});
 function buildDeck(mode, per) {
-  const r1 = shuffle(R1).slice(0, per).map((q) => ({ r: 1, t: q[0], ch: ["Fiction", "Nonfiction"], a: q[1] === "F" ? 0 : 1, why: q[2] }));
-  const r2 = shuffle(R2).slice(0, Math.min(per, R2.length)).map((q) => { const ch = shuffle([q[1], ...q[2]]); return { r: 2, t: q[0], ch, a: ch.indexOf(q[1]), why: q[3] }; });
-  return mode === "r1" ? r1 : mode === "r2" ? r2 : r1.concat(r2);
+  const deck = makeDeck(mode, per, recent);
+  const ids = deck.map((q) => q.id);
+  recent = remember(recent, ids);
+  try { localStorage.setItem(RECENT, JSON.stringify(recent)); } catch {}
+  fetch("/api/used", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) }).catch(() => {});
+  return deck;
 }
 
 function render() {
@@ -78,7 +87,7 @@ function renderSetup() {
       <div><label for="mode">Rounds</label><select id="mode">
         <option value="both">Both rounds</option><option value="r1">Round 1: Fiction or Nonfiction</option><option value="r2">Round 2: Which genre?</option></select></div>
       <div><label for="per">Questions per round</label><select id="per">
-        <option>5</option><option selected>8</option><option>12</option></select></div>
+        <option>5</option><option selected>8</option><option>12</option><option>16</option></select></div>
     </div>
     <div id="nameBox"><label>Team names</label><div class="names">${[0, 1, 2, 3].map((i) => `<input id="tn${i}" maxlength="16" value="${esc(names[i])}" aria-label="Team ${i + 1} name">`).join("")}</div></div>
     <button class="go" id="startBtn" style="margin-top:18px">Start</button>

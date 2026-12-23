@@ -2,7 +2,7 @@
 // The store is passed in so this file can be tested without Netlify.
 // Writers: only the host client writes g/<code>/state; each player writes only
 // their own join key and their own answer keys. That avoids write races.
-import { R1, R2 } from "./questions.mjs";
+import { buildDeck as makeDeck, remember } from "./deck.mjs";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 
 const MAX_PLAYERS = 40;
@@ -29,19 +29,19 @@ function shuffle(a) {
   return a;
 }
 
-export function buildDeck(mode, per) {
-  per = Math.max(3, Math.min(16, Number(per) || 8));
-  const r1 = shuffle(R1).slice(0, per).map((q) => ({
-    r: 1, t: q[0], ch: ["Fiction", "Nonfiction"], a: q[1] === "F" ? 0 : 1, why: q[2],
-  }));
-  const r2 = shuffle(R2).slice(0, Math.min(per, R2.length)).map((q) => {
-    const ch = shuffle([q[1], ...q[2]]);
-    return { r: 2, t: q[0], ch, a: ch.indexOf(q[1]), why: q[3] };
-  });
-  if (mode === "r1") return r1;
-  if (mode === "r2") return r2;
-  return r1.concat(r2);
+// Questions used lately, shared by every game on this site and by board mode,
+// so the next game picks questions the class has not seen yet.
+const RECENT_KEY = "recent";
+async function getRecent(store) {
+  const r = await getJSON(store, RECENT_KEY);
+  return Array.isArray(r && r.ids) ? r.ids : [];
 }
+async function markUsed(store, ids) {
+  const next = remember(await getRecent(store), ids);
+  await store.setJSON(RECENT_KEY, { ids: next, at: Date.now() });
+  return next;
+}
+export const buildDeck = (mode, per, recent = []) => makeDeck(mode, per, recent, () => randomInt(1 << 30) / (1 << 30));
 
 export function cleanName(raw) {
   let n = String(raw || "")
@@ -242,7 +242,7 @@ export async function handle(req, store, action) {
       if (modified === false) continue;
       const state = {
         code, createdAt: Date.now(), phase: "lobby", settings,
-        deck: buildDeck(settings.mode, settings.per), qi: -1, qStart: 0,
+        deck: buildDeck(settings.mode, settings.per, await getRecent(store)), qi: -1, qStart: 0,
         players: {}, kicked: [], counts: null,
       };
       await store.setJSON(K.state(code), state);
@@ -250,6 +250,13 @@ export async function handle(req, store, action) {
       return json({ code, hostToken });
     }
     return err("Could not make a game code. Try again.", 503);
+  }
+
+  // ---------- Board mode: share the list of questions used lately ----------
+  if (action === "recent" && req.method === "GET") return json({ ids: await getRecent(store) });
+  if (action === "used" && req.method === "POST") {
+    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 40).map(String) : [];
+    return json({ ids: await markUsed(store, ids) });
   }
 
   // ---------- Student: join ----------
@@ -317,9 +324,10 @@ export async function handle(req, store, action) {
       if (["r1", "r2", "both"].includes(st.mode)) s.settings.mode = st.mode;
       if (st.per) s.settings.per = Math.max(3, Math.min(16, Number(st.per) || 8));
       if ([0, 20, 30, 45, 60].includes(Number(st.timer))) s.settings.timer = Number(st.timer);
-      s.deck = buildDeck(s.settings.mode, s.settings.per);
+      s.deck = buildDeck(s.settings.mode, s.settings.per, await getRecent(store));
       changed = true;
     } else if (op === "start" && s.phase === "lobby") {
+      await markUsed(store, s.deck.map((q) => q.id));
       s.phase = "question"; s.qi = 0; s.qStart = Date.now(); s.counts = null;
       changed = true;
     } else if (op === "reveal" && s.phase === "question") {
@@ -336,7 +344,7 @@ export async function handle(req, store, action) {
     } else if (op === "again" && s.phase === "end") {
       const old = await store.list({ prefix: `g/${code}/a/` });
       for (const b of old.blobs) await store.delete(b.key);
-      s.deck = buildDeck(s.settings.mode, s.settings.per);
+      s.deck = buildDeck(s.settings.mode, s.settings.per, await getRecent(store));
       s.phase = "lobby"; s.qi = -1; s.qStart = 0; s.counts = null;
       for (const p of Object.values(s.players)) { p.score = 0; p.streak = 0; p.last = null; }
       changed = true;
